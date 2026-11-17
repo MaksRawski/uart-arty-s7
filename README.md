@@ -20,9 +20,9 @@ FPGA: | GND | 5V0 | POT 10K GND | IO9 | IO8 | IO10 | IO7-IO0 | 5V0 | GND |
 
 - `make impl` - Implement the design; place and route.
 
-- `make gui` - Opens the project in Vivado GUI.
-
 - `make bit` - Generate the bitstream, which will be put in `build/top.bit`
+
+- `make gui` - Opens the project in Vivado GUI.
 
 - `make reports` - Generates various reports and puts them in `build/reports/`.
 

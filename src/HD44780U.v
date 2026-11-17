@@ -1,5 +1,5 @@
 // Asynchronous "driver" for the HD44780U LCD.
-// Async in the sense that commands/data can be pushed at 100MHZ rate and this module will handle busy flag waiting.
+// Async in the sense that instructions can be pushed at 100MHZ rate and this module will handle busy flag waiting.
 //
 // Pins on the LCD and their connections to FPGA and the HD44780U module below:
 // LCD:  | VSS | VDD |     V0      |  RS |  RW |  E |  D[0-7] |  A  |  K  |
@@ -27,65 +27,74 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 //
-module LCDCommandQueue (
-    input            enqueue_clk,
-    input            dequeue_clk,
-    input      [8:0] data,         // MSB is cmdMode
-    input            enqueue,
-    input            dequeue,      // operates on rising edge
-    output reg [8:0] out,
-    output           non_empty
+module Queue #(
+    parameter SIZE = 40,
+    parameter DATA_WIDTH = 9
+) (
+    input                       enqueue_clk,
+    input                       dequeue_clk,
+    input      [DATA_WIDTH-1:0] data,         // MSB is cmdMode
+    input                       enqueue,
+    input                       dequeue,
+    output reg [DATA_WIDTH-1:0] out,
+    output                      non_empty,
+    output                      full
 );
-  reg [8:0] queue         [39:0];
-  reg [5:0] enqueue_i = 0;
-  reg [5:0] dequeue_i = 0;
+  reg [  DATA_WIDTH-1:0] queue         [SIZE-1:0];
+  reg [$clog2(SIZE)-1:0] enqueue_i = 0;
+  reg [$clog2(SIZE)-1:0] dequeue_i = 0;
   assign non_empty = enqueue_i != dequeue_i;
+  assign full = (enqueue_i + 1) % SIZE == dequeue_i;
 
   always @(posedge enqueue_clk) begin
     if (enqueue) begin
-      if ((enqueue_i + 1) % 40 == dequeue_i) $display("LCDCommandQueue is full!");
+      if (full) $display("Queue is full!");
       else begin
         // $display("[%6t] Enqueuing: %9b", $time, data);
         queue[enqueue_i] <= data;
-        enqueue_i <= (enqueue_i + 1) % 40;
+        enqueue_i <= (enqueue_i + 1) % SIZE;
       end
     end
   end
   always @(posedge dequeue_clk) begin
     // $display("enqueue_i = %d, dequeue_i", enqueue_i, dequeue_i);
-    out = 9'bz;
+    out <= {(DATA_WIDTH - 1) {1'bz}};
     if (dequeue) begin
-      if (!non_empty) $display("LCDCommandQueue is empty!");
+      if (!non_empty) $display("Queue is empty!");
       else begin
-        // NOTE: if this was nonblocking then output would be only availble at the next clock edge
-        out = queue[dequeue_i];
-        dequeue_i <= (dequeue_i + 1) % 40;
+        out <= queue[dequeue_i];
+        dequeue_i <= (dequeue_i + 1) % SIZE;
         // $display("[%6t] Dequeuing: %9b", $time, out);
       end
     end
   end
 endmodule
 
-module HD44780U (
+module HD44780U #(
+    parameter QUEUE_SIZE = 40
+) (
     input            CLK100MHZ,
     input            enable,
     input            cmdMode,
     input      [7:0] data,
     inout      [7:0] D,
+    output           queue_full,
     output reg       E = 0,
-    output reg       RS = 1,
-    output reg       RW = 0      // 0 - read, 1 - write
+    output reg       RS = 1,      // 0 - instruction, 1 - data
+    output reg       RW = 0       // 0 - write, 1 - read
 );
-  // 100khz clk
+  // wire lcd_clk = CLK100MHZ;
+  // 200khz clk
   reg lcd_clk = 0;
   reg [31:0] counter = 32'b0;
   always @(posedge CLK100MHZ) begin
     counter = counter + 1;
-    if (counter == 500) begin
+    if (counter == 250) begin
       counter <= 0;
       lcd_clk <= ~lcd_clk;
     end
   end
+
 
   reg D_write = 0;
   reg [7:0] D_data = 8'b0;
@@ -96,45 +105,78 @@ module HD44780U (
   reg        queue_dequeue = 0;
 
 
-  LCDCommandQueue LCDCommandQueue_inst (
+  Queue #(
+      .SIZE(QUEUE_SIZE)
+  ) LCDCommandQueue (
       .enqueue_clk(CLK100MHZ),
       .dequeue_clk(lcd_clk),
       .data({cmdMode, data}),
       .enqueue(enable),
       .dequeue(queue_dequeue),
       .out(queue_out),
-      .non_empty(queue_non_empty)
+      .non_empty(queue_non_empty),
+      .full(queue_full)
   );
 
-  reg lcd_busy = 1;
-  reg read_busy_flag = 1;
-  reg dequeue_ready = 0;
-  always @(posedge lcd_clk) begin
-    queue_dequeue <= 0;
-    if (read_busy_flag) begin
-      RW <= 1;
-      RS <= 0;
-      D_write <= 0;
-      E <= 1;
-      read_busy_flag <= 0;
-    end else lcd_busy <= D[7];
 
-    if (!lcd_busy && queue_non_empty) begin
-      // TODO: we should wait for one cycle after setting queue_dequeue, so as to give queue_out time 
-      if (!dequeue_ready) begin
-        queue_dequeue <= 1;
-        dequeue_ready <= 1;
-      end else begin
-        dequeue_ready <= 0;
-        RW <= 1;
-        RS <= queue_out[8];
-        if (queue_out[8]) $display("LCD COMMAND: %2x", queue_out[7:0]);
-        else $write("%c", queue_out[7:0]);
-        D_write <= 1;
-        D_data <= queue_out[7:0];
-        E <= 1;
-        read_busy_flag <= 1;
+  reg [2:0] state = 3'b000;
+  reg [8:0] dequeued_value;
+
+  always @(posedge lcd_clk) begin
+    case (state)
+      // check queue state, if can dequeue do so
+      0: begin
+        E <= 0;
+        if (queue_non_empty) begin
+          queue_dequeue <= 1;
+          state <= 1;
+        end
       end
-    end
+      // wait once lcd_clk cycle before reading dequeued_value
+      1: begin
+        queue_dequeue <= 0;
+        state <= 2;
+      end
+      // read dequeued_value
+      2: begin
+        dequeued_value <= queue_out;
+        state <= 3;
+      end
+      // prepare inputs for busy flag check
+      3: begin
+        RW <= 1;
+        RS <= 0;
+        D_write <= 0;
+        state <= 4;
+      end
+      // enable - send busy flag read command
+      4: begin
+        E <= 1;
+        state <= 5;
+      end
+      // read busy flag
+      5: begin
+        E <= 0;
+        if (D[7]) state <= 3;
+        else state <= 6;
+      end
+      // prepare inputs to write dequeued value
+      6: begin
+        RW <= 0;
+        RS <= ~dequeued_value[8];  // NOTE: inverting as "cmdMode" is RS = 0
+        D_write <= 1;
+        D_data <= dequeued_value[7:0];
+        state <= 7;
+        if (dequeued_value[8]) $display("LCD COMMAND: %2x", dequeued_value[7:0]);
+        // else $write("%c", dequeued_value[7:0]);
+        else $display("LCD: %c", dequeued_value[7:0]);
+      end
+      // enable - send dequeued_value instruction to lcd
+      7: begin
+        E <= 1;
+        state <= 0;
+      end
+      default: state <= 0;
+    endcase
   end
 endmodule

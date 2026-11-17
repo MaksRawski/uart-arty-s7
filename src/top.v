@@ -24,8 +24,10 @@ module top (
   assign lcd_cmdMode = lcd_init_done ? lcd_work_cmdMode : lcd_init_cmdMode;
   assign lcd_data    = lcd_init_done ? lcd_work_data    : lcd_init_data;
 
+  wire clk = CLK100MHZ;
+
   HD44780U HD44780U_inst (
-      .CLK100MHZ(CLK100MHZ),
+      .CLK100MHZ(clk),
       .enable(lcd_enable),
       .cmdMode(lcd_cmdMode),
       .data(lcd_data),
@@ -35,9 +37,8 @@ module top (
       .RW(ck_io[8])
   );
 
-
   LCD_init LCD_init_inst (
-      .CLK100MHZ(CLK100MHZ),
+      .CLK100MHZ(clk),
       .lcd_init(btn[0]),
       .lcd_enable(lcd_init_enable),
       .lcd_cmdMode(lcd_init_cmdMode),
@@ -45,10 +46,8 @@ module top (
       .init_done(lcd_init_done)
   );
 
-   assign led[0] = lcd_init_done;
-
   LCD_hello_world LCD_hello_world_inst (
-      .CLK100MHZ(CLK100MHZ),
+      .CLK100MHZ(clk),
       .lcd_init_done(lcd_init_done),
       .lcd_enable(lcd_work_enable),
       .lcd_cmdMode(lcd_work_cmdMode),

@@ -11,14 +11,16 @@ module LCD_init (
 
   reg lcd_init_old = 0;
   always @(posedge CLK100MHZ) begin
-    if (lcd_init && !lcd_init_old) begin
-       lcd_init_seq <= 4'b0001;
-       init_done <= 0;
-    end
     lcd_init_old <= lcd_init;
 
-    // NOTE: this is the order that is specified in "Reset Function" of the HD44780U documentation
-    if (lcd_init_seq == 4'b0) begin
+    // restart has priority over the sequence below, otherwise the seq[2] branch
+    // would immediately set init_done back to 1
+    if (lcd_init && !lcd_init_old) begin
+      lcd_init_seq <= 4'b0000;
+      lcd_enable   <= 0;
+      init_done    <= 0;
+    end else if (lcd_init_seq == 4'b0) begin
+      // NOTE: this is the order that is specified in "Reset Function" of the HD44780U documentation
       lcd_cmdMode <= 1;
       lcd_enable <= 1;
       lcd_data <= 8'h01;
