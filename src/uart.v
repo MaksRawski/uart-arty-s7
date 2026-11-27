@@ -1,5 +1,25 @@
-// handles timing and framing, messages are queued so that the driver
-// can send them at whatever rate they want
+// MIT License
+//
+// Copyright (c) 2026 Maksymilian Rawski
+//
+// Permission is hereby granted, free of charge, to any person obtaining a copy
+// of this software and associated documentation files (the "Software"), to deal
+// in the Software without restriction, including without limitation the rights
+// to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+// copies of the Software, and to permit persons to whom the Software is
+// furnished to do so, subject to the following conditions:
+//
+// The above copyright notice and this permission notice shall be included in all
+// copies or substantial portions of the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+// SOFTWARE.
+//
 module uart #(
     parameter BAUD_RATE  = 9600,
     parameter FIFO_SIZE  = 16,
@@ -115,9 +135,8 @@ module uart #(
       .count(recv_queue_count)
   );
 
-  // NOTE: ignoring oversampling for now
-  reg [      WORD_SIZE-1:0] character = 0;
-  reg [$clog2(WORD_SIZE):0] character_i = 0;
+  reg [      WORD_SIZE-1:0] recv_character = 0;
+  reg [$clog2(WORD_SIZE):0] recv_character_i = 0;
 
   reg [                1:0] recv_state = 0;
   reg                       uart_txd_in_prev;
@@ -134,20 +153,18 @@ module uart #(
         end
       end
       1: begin  // data bits
-        if (character_i == WORD_SIZE) begin
+        if (recv_character_i == WORD_SIZE) begin
           recv_state <= 0;
-          character_i <= 0;
+          recv_character_i <= 0;
           recv_enqueue <= 1;
-          recv_enqueue_in <= character;
+          recv_enqueue_in <= recv_character;
           // TODO: check for stop bit
         end else begin
           // NOTE: assuming least to most significant bit ordering
-          character[character_i] <= uart_txd_in;
-          character_i <= character_i + 1;
+          recv_character[recv_character_i] <= uart_txd_in;
+          recv_character_i <= recv_character_i + 1;
         end
       end
     endcase
   end
-
-
 endmodule
