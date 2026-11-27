@@ -21,11 +21,11 @@
 // SOFTWARE.
 //
 module uart #(
-    parameter BAUD_RATE  = 9600,
-    parameter FIFO_SIZE  = 16,
-    parameter WORD_SIZE  = 8,
+    parameter BAUD_RATE = 9600,
+    parameter FIFO_SIZE = 16,
+    parameter WORD_SIZE = 8,
     parameter PARITY_BIT = 0,
-    parameter STOP_BITS  = 1
+    parameter OVERSAMPLING = 16
 ) (
     // clock
     input CLK100MHZ,
@@ -45,10 +45,17 @@ module uart #(
     output recv_queue_full,
     output [$clog2(FIFO_SIZE)-1:0] recv_queue_count
 );
-  // TODO: enqueue is for words to send (rx) and dequeue is for received words (tx)
 
-  // TODO: oversampling
-  // bit rate clock
+  reg        oversampled_bit_rate_clk = 0;
+  reg [26:0] oversampled_bit_rate_clk_counter = 0;
+  always @(posedge CLK100MHZ) begin
+    oversampled_bit_rate_clk_counter = oversampled_bit_rate_clk_counter + 1;
+    if (oversampled_bit_rate_clk_counter >= (100_000_000 / BAUD_RATE / 2 / OVERSAMPLING)) begin
+      oversampled_bit_rate_clk <= ~oversampled_bit_rate_clk;
+      oversampled_bit_rate_clk_counter = 0;
+    end
+  end
+
   reg        bit_rate_clk = 0;
   reg [26:0] bit_rate_clk_counter = 0;
   always @(posedge CLK100MHZ) begin
@@ -59,13 +66,11 @@ module uart #(
     end
   end
 
-  // The "stop bit" is actually a "stop period"; the stop period of the transmitter may be arbitrarily long.
-  // It cannot be shorter than a specified amount, usually 1 to 2 bit times
-
   // TRANSMIT TO PC
   reg transmit_dequeue;
   wire [WORD_SIZE-1:0] transmit_dequeue_out;
 
+  // TODO: send parity bit if enabled
   Queue #(
       .SIZE(FIFO_SIZE),
       .DATA_WIDTH(WORD_SIZE)
@@ -124,7 +129,7 @@ module uart #(
       .SIZE(FIFO_SIZE),
       .DATA_WIDTH(WORD_SIZE)
   ) recv_queue (
-      .enqueue_clk(bit_rate_clk),
+      .enqueue_clk(oversampled_bit_rate_clk),
       .dequeue_clk(CLK100MHZ),
       .enqueue_in(recv_enqueue_in),
       .enqueue(recv_enqueue),
@@ -135,34 +140,44 @@ module uart #(
       .count(recv_queue_count)
   );
 
-  reg [      WORD_SIZE-1:0] recv_character = 0;
-  reg [$clog2(WORD_SIZE):0] recv_character_i = 0;
+  reg [           WORD_SIZE-1:0] recv_character = 0;
+  reg [     $clog2(WORD_SIZE):0] recv_character_i = 0;
 
-  reg [                1:0] recv_state = 0;
-  reg                       uart_txd_in_prev;
+  reg [                     1:0] recv_state = 0;
+  reg                            uart_txd_in_prev;
+
+  reg                            oversampling_uart_txd_in_prev;
+  reg [$clog2(OVERSAMPLING)-1:0] oversampling_clk_offset;
+  reg [$clog2(OVERSAMPLING)-1:0] oversampling_clk_offset_i = 0;
 
 
-  // TODO: oversmapling - ensuring that bits are held for long enough
-  always @(posedge bit_rate_clk) begin
-    uart_txd_in_prev <= uart_txd_in;
+  // TODO: check parity bit if enabled
+  always @(posedge oversampled_bit_rate_clk) begin
+    oversampling_uart_txd_in_prev <= uart_txd_in;
+    oversampling_clk_offset_i <= oversampling_clk_offset_i + 1;
+
     recv_enqueue <= 0;
     case (recv_state)
       0: begin  // idle
-        if (uart_txd_in_prev == 1'b1 && uart_txd_in == 1'b0) begin  // if going from 1 to 0 then we encountered start bit
+        if (uart_txd_in == 1'b0 && oversampling_uart_txd_in_prev == 1'b1) begin // if falling edge of a start bit
+          oversampling_clk_offset <= (oversampling_clk_offset_i + OVERSAMPLING / 2) % OVERSAMPLING;
+        end else if (oversampling_clk_offset == oversampling_clk_offset_i && uart_txd_in == 1'b0) begin  // wait till the end of start bit
           recv_state <= 1;
         end
       end
       1: begin  // data bits
-        if (recv_character_i == WORD_SIZE) begin
-          recv_state <= 0;
-          recv_character_i <= 0;
-          recv_enqueue <= 1;
-          recv_enqueue_in <= recv_character;
-          // TODO: check for stop bit
-        end else begin
-          // NOTE: assuming least to most significant bit ordering
-          recv_character[recv_character_i] <= uart_txd_in;
-          recv_character_i <= recv_character_i + 1;
+        if (oversampling_clk_offset == oversampling_clk_offset_i) begin  // sync phase
+          if (recv_character_i == WORD_SIZE) begin
+            recv_state <= 0;
+            recv_character_i <= 0;
+            recv_enqueue <= 1;
+            recv_enqueue_in <= recv_character;
+            // TODO: check for stop bit
+          end else begin
+            // NOTE: assuming least to most significant bit ordering
+            recv_character[recv_character_i] <= uart_txd_in;
+            recv_character_i <= recv_character_i + 1;
+          end
         end
       end
     endcase
