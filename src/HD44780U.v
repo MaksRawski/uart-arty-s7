@@ -33,10 +33,10 @@ module Queue #(
 ) (
     input                       enqueue_clk,
     input                       dequeue_clk,
-    input      [DATA_WIDTH-1:0] data,         // MSB is cmdMode
+    input      [DATA_WIDTH-1:0] enqueue_in,
     input                       enqueue,
     input                       dequeue,
-    output reg [DATA_WIDTH-1:0] out,
+    output reg [DATA_WIDTH-1:0] dequeue_out,
     output                      non_empty,
     output                      full
 );
@@ -48,23 +48,20 @@ module Queue #(
 
   always @(posedge enqueue_clk) begin
     if (enqueue) begin
-      if (full) $display("Queue is full!");
+      if (full) $display("[%5t] Queue is full!", $time);
       else begin
-        // $display("[%6t] Enqueuing: %9b", $time, data);
-        queue[enqueue_i] <= data;
+        queue[enqueue_i] <= enqueue_in;
         enqueue_i <= (enqueue_i + 1) % SIZE;
       end
     end
   end
   always @(posedge dequeue_clk) begin
-    // $display("enqueue_i = %d, dequeue_i", enqueue_i, dequeue_i);
-    out <= {(DATA_WIDTH - 1) {1'bz}};
+    dequeue_out <= {(DATA_WIDTH - 1) {1'bz}};
     if (dequeue) begin
-      if (!non_empty) $display("Queue is empty!");
+      if (!non_empty) $display("[%5t] Queue is empty!", $time);
       else begin
-        out <= queue[dequeue_i];
-        dequeue_i <= (dequeue_i + 1) % SIZE;
-        // $display("[%6t] Dequeuing: %9b", $time, out);
+        dequeue_out <= queue[dequeue_i];
+        dequeue_i   <= (dequeue_i + 1) % SIZE;
       end
     end
   end
@@ -110,10 +107,10 @@ module HD44780U #(
   ) LCDCommandQueue (
       .enqueue_clk(CLK100MHZ),
       .dequeue_clk(lcd_clk),
-      .data({cmdMode, data}),
+      .enqueue_in({cmdMode, data}),
       .enqueue(enable),
       .dequeue(queue_dequeue),
-      .out(queue_out),
+      .dequeue_out(queue_out),
       .non_empty(queue_non_empty),
       .full(queue_full)
   );
@@ -169,7 +166,8 @@ module HD44780U #(
         state <= 7;
         if (dequeued_value[8]) $display("LCD COMMAND: %2x", dequeued_value[7:0]);
         // else $write("%c", dequeued_value[7:0]);
-        else $display("LCD: %c", dequeued_value[7:0]);
+        else
+          $display("LCD: %c", dequeued_value[7:0]);
       end
       // enable - send dequeued_value instruction to lcd
       7: begin
