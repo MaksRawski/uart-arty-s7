@@ -27,7 +27,7 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 //
-module Queue #(
+module HD44780U_Queue #(
     parameter SIZE = 40,
     parameter DATA_WIDTH = 9
 ) (
@@ -102,7 +102,7 @@ module HD44780U #(
   reg        queue_dequeue = 0;
 
 
-  Queue #(
+  HD44780U_Queue #(
       .SIZE(QUEUE_SIZE)
   ) LCDCommandQueue (
       .enqueue_clk(CLK100MHZ),

@@ -24,7 +24,7 @@ module uart #(
     parameter BAUD_RATE = 9600,
     parameter FIFO_SIZE = 16,
     parameter WORD_SIZE = 8,
-    parameter PARITY_BIT = 0,
+    // parameter PARITY_BIT = 0,  // 0 - disabled, 1 - odd, 2 - even
     parameter OVERSAMPLING = 16
 ) (
     // clock
@@ -70,7 +70,6 @@ module uart #(
   reg transmit_dequeue;
   wire [WORD_SIZE-1:0] transmit_dequeue_out;
 
-  // TODO: send parity bit if enabled
   Queue #(
       .SIZE(FIFO_SIZE),
       .DATA_WIDTH(WORD_SIZE)
@@ -151,7 +150,6 @@ module uart #(
   reg [$clog2(OVERSAMPLING)-1:0] oversampling_clk_offset_i = 0;
 
 
-  // TODO: check parity bit if enabled
   always @(posedge oversampled_bit_rate_clk) begin
     oversampling_uart_txd_in_prev <= uart_txd_in;
     oversampling_clk_offset_i <= oversampling_clk_offset_i + 1;
@@ -171,8 +169,10 @@ module uart #(
             recv_state <= 0;
             recv_character_i <= 0;
             recv_enqueue <= 1;
+            // NOTE: wrong parity should probably set framing error, but it would also be nice if we could determine
+            // which character was wrong however that seems too complex for now
+            // if (PARITY_BIT == 0 || (recv_character % 2) == (PARITY_BIT % 2))
             recv_enqueue_in <= recv_character;
-            // TODO: check for stop bit
           end else begin
             // NOTE: assuming least to most significant bit ordering
             recv_character[recv_character_i] <= uart_txd_in;

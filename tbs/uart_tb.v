@@ -33,10 +33,9 @@ module uart_tb;
   wire                 queue_full;
 
   uart #(
-      .BAUD_RATE (BAUD_RATE),
-      .FIFO_SIZE (16),
-      .WORD_SIZE (8),
-      .PARITY_BIT(0)
+      .BAUD_RATE(BAUD_RATE),
+      .FIFO_SIZE(16),
+      .WORD_SIZE(8)
   ) uart_inst (
       .CLK100MHZ(clk),
       .uart_txd_in(uart_txd_in),

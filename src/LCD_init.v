@@ -7,8 +7,8 @@ module LCD_init (
     output reg [7:0] lcd_data = 8'b0,
     output reg init_done = 0
 );
+  // TODO: rewrite this as a more obvious FSM
   reg [3:0] lcd_init_seq = 4'b0000;
-
   reg lcd_init_old = 0;
   always @(posedge CLK100MHZ) begin
     lcd_init_old <= lcd_init;
