@@ -137,6 +137,7 @@ module top (
   reg [1:0] uart_printer_state = 0;
   always @(posedge CLK100MHZ) begin
     uart_dequeue <= 0;
+    uart_enqueue <= 0;
     lcd_uart_enable <= 0;
     case (uart_printer_state)
       0: begin  // wait for previous lcd prints to finish and for uart data to arrive
@@ -163,6 +164,8 @@ module top (
           lcd_uart_cmdMode <= cmdMode;
           cmdMode <= 0;
           lcd_uart_data <= uart_dequeue_out;
+          uart_enqueue_in <= uart_dequeue_out;
+          uart_enqueue <= 1;
           uart_printer_state <= 3;
         end
       end

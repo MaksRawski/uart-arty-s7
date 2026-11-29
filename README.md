@@ -1,6 +1,6 @@
 # UART demo for Arty S7
-The goal of this project is to get UART communication with Arty S7 working and 
-to display each received byte as a character on a HD44780U LCD.
+
+https://github.com/user-attachments/assets/530c5734-d360-4739-bf3d-7658d259dcd6
 
 Pins on the LCD and their connections to FPGA:
 ```
@@ -14,7 +14,7 @@ FPGA: | GND | 5V0 | POT 10K GND | IO9 | IO8 | IO10 | IO7-IO0 | 5V0 | GND |
 - [openFPGALoader](https://github.com/trabucayre/openFPGALoader) for programming
 
 ## Usage
-- `make sim` - Runs the testbench for the top module.
+- `make sim TARGET=module` - Runs the testbench for a given module.
 
 - `make synth` - Synthesizes the entire design.
 
