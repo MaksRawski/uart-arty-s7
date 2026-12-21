@@ -56,7 +56,7 @@ module HD44780U_Queue #(
     end
   end
   always @(posedge dequeue_clk) begin
-    dequeue_out <= {(DATA_WIDTH - 1) {1'bz}};
+    dequeue_out <= {DATA_WIDTH{1'bz}};
     if (dequeue) begin
       if (!non_empty) $display("[%5t] Queue is empty!", $time);
       else begin
